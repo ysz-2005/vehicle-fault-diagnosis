@@ -31,8 +31,8 @@
     <div class="hero-tag">汽车售后 · 故障诊断 · 智能问答</div>
     <h1>故障诊断<br>智能问答演示</h1>
     <p class="hero-sub">
-      输入你的故障问题，系统直接给出诊断答案。
-      答案由本地微调模型基于真实维修知识库生成。
+      输入故障码或症状，系统直接给出诊断答案。
+      答案基于真实维修知识库检索生成。
     </p>
     <div class="hero-actions">
       <a href="#demo" class="btn btn-primary">开始提问 →</a>
@@ -67,8 +67,14 @@
           </div>
         </div>
 
-        <div class="demo-label">或选择示例问题</div>
-        <div class="q-list" id="qList"></div>
+        <div class="demo-label">故障码速查</div>
+        <div class="code-panel">
+          <div class="code-panel-head">
+            <span id="codeCount">— 个故障码</span>
+            <button id="codeToggle" class="code-toggle" type="button">收起 ▲</button>
+          </div>
+          <div class="code-list" id="codeList"></div>
+        </div>
       </aside>
       <div class="demo-main">
         <div class="card" id="traceCard"></div>

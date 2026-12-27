@@ -272,10 +272,12 @@
   function closeModal() { $("#modalMask").classList.remove("on"); }
 
   /* ---------------- 互动演示 ---------------- */
-  var state = { qid: "q1", cfg: "A8" };
+  var state = { qid: "q1", cfg: "A8", empty: true };
 
   function renderQList() {
-    $("#qList").innerHTML = (D.demoQueries || []).map(function (q) {
+    var mount = $("#qList");
+    if (!mount) return;
+    mount.innerHTML = (D.demoQueries || []).map(function (q) {
       return '<button class="q-item' + (q.id === state.qid ? " on" : "") + '" data-q="' + q.id + '">' +
         '<span class="qt">' + esc(q.type) + "</span><span>" + esc(q.q) + "</span></button>";
     }).join("");
@@ -319,6 +321,15 @@
       ? { q: state.customQ, type: "现场提问" }
       : ((D.demoQueries || []).filter(function (x) { return x.id === state.qid; })[0] || {});
     var mount = $("#traceCard");
+    if (state.empty) {
+      mount.innerHTML =
+        '<div class="empty-hint">' +
+        '<div class="empty-ic">诊</div>' +
+        '<div class="empty-t">请输入问题开始诊断</div>' +
+        '<div class="empty-d">在左侧输入故障码或症状，回车即可获得诊断答案与依据。</div>' +
+        "</div>";
+      return;
+    }
     if (!t) { mount.innerHTML = '<div class="card-pad">该组合暂无数据</div>'; return; }
 
     var html = '<div class="trace-head"><div class="trace-q">' + esc(q.q || "") + "</div></div>";
@@ -334,6 +345,20 @@
       html += '<div class="' + ansCls.trim() + '">' + fmtAnswer(t.answer || "（无输出）") + "</div>";
     }
     html += "</div>";
+
+    // 参考资料：把「依据：参考资料N」对应的实际内容展开列出
+    var docs = t.docs || [];
+    if (docs.length) {
+      html += '<div class="refs-box">' +
+        '<div class="ans-label">参考资料</div>' +
+        '<div class="docs-list">' + docs.map(function (d, i) {
+          var title = "参考资料" + (i + 1);
+          // 去掉后端自带的编号前缀（如「参考资料1」或「参考资料1：」），避免重复
+          var body = String(d == null ? "" : d).replace(/^参考资料\s*\d+\s*[:：]?\s*/, "").trim();
+          return '<details class="doc" open><summary>' + esc(title) + "</summary>" +
+            '<div class="body">' + esc(body) + "</div></details>";
+        }).join("") + "</div></div>";
+    }
 
     mount.innerHTML = html;
   }
@@ -648,6 +673,77 @@
     secs.forEach(function (s) { io.observe(s); });
   }
 
+  /* ---------------- 故障码速查栏 ---------------- */
+  var allCodes = [];
+  var codeOpen = true;
+
+  function renderCodeList() {
+    var mount = $("#codeList");
+    var countEl = $("#codeCount");
+    if (!mount) return;
+    if (!allCodes.length) {
+      mount.innerHTML = '<div class="code-empty">故障码清单需连接后端服务后加载</div>';
+      if (countEl) countEl.textContent = "0 个故障码";
+      return;
+    }
+    if (countEl) countEl.textContent = allCodes.length + " 个故障码";
+    // 按首字母分组：B/C/P/U
+    var groups = {};
+    allCodes.forEach(function (c) {
+      var head = c.charAt(0);
+      (groups[head] = groups[head] || []).push(c);
+    });
+    var order = ["P", "U", "B", "C"];
+    var html = "";
+    order.forEach(function (head) {
+      if (!groups[head]) return;
+      html += '<div class="code-group"><div class="code-group-label">' + head +
+        " 码（" + groups[head].length + "）</div><div class=\"code-grid\">" +
+        groups[head].map(function (c) {
+          return '<button class="code-chip" data-code="' + c + '">' + c + "</button>";
+        }).join("") + "</div></div>";
+    });
+    mount.innerHTML = html;
+
+    $$("#codeList .code-chip").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var code = b.getAttribute("data-code");
+        var inp = $("#customQ");
+        if (inp) inp.value = code + " 是什么意思？";
+        // 直接触发提问
+        var go = $("#customGo");
+        if (go) go.click();
+      });
+    });
+  }
+
+  function toggleCodePanel() {
+    codeOpen = !codeOpen;
+    var list = $("#codeList");
+    var btn = $("#codeToggle");
+    if (list) list.style.display = codeOpen ? "" : "none";
+    if (btn) btn.textContent = codeOpen ? "收起 ▲" : "展开 ▼";
+  }
+
+  function initCodePanel() {
+    var btn = $("#codeToggle");
+    if (btn) btn.addEventListener("click", toggleCodePanel);
+    // 尝试从后端加载故障码清单
+    if (!window.fetch || location.protocol === "file:") {
+      renderCodeList();
+      return;
+    }
+    fetch(apiUrl("api/codes")).then(function (r) {
+      if (!r.ok) throw new Error("no codes");
+      return r.json();
+    }).then(function (res) {
+      allCodes = res.codes || [];
+      renderCodeList();
+    }).catch(function () {
+      renderCodeList();
+    });
+  }
+
   /* ---------------- 可选后端：现场提问 ---------------- */
   // 线上分享链接形如 /?sharecode=xxx，接口也要带上，避免依赖 Cookie
   function apiUrl(p) {
@@ -682,6 +778,7 @@
         D.traces.__custom__[res.config] = res;
         state.qid = "__custom__";
         state.customQ = q;
+        state.empty = false;
         renderQList();
         renderTrace();
       }).catch(function (e) {
@@ -727,6 +824,7 @@
     renderQList();
     renderTrace();
     initBackend();
+    initCodePanel();
 
     var genTime = $("#genTime");
     if (genTime) genTime.textContent = (D.meta && D.meta.generated) || "—";

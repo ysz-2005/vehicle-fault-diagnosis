@@ -144,6 +144,11 @@ VAGUE = re.compile(r"(就知道了|那就得|只能拆|有可能得|说不准|�
                    r"你明天|试试看吧|看着办)")
 NOISE = re.compile(r"(发图片|\[图片\]|先忙|忙一会儿|第一时间回复|稍等|一会儿发|"
                    r"拍张|加个微信|留个电话|好评|稍后|发个图)")
+# 安慰性空话：看似有「应该/问题」等词，实则没有任何诊断信息，绝不能当证据。
+# 例：「哦，这个意思嘛，应该没有什么问题的」「没什么大问题」「应该没事」。
+NO_ISSUE = re.compile(r"(没有(什么|啥|太大|什么大)?问题|没啥问题|应该没事|"
+                      r"应该没啥|问题不大|不是什么问题|不碍事|没关系|这个意思嘛|"
+                      r"不用担心|放心吧|问题不大|没事的)")
 
 
 def _fields(text):
@@ -244,6 +249,8 @@ def tech_evidence(doc, query, limit=150):
             solid = bool(CHECK.search(s) or FIX.search(s))
             if NOISE.search(s) and not solid:
                 continue
+            if NO_ISSUE.search(s) and not solid:
+                continue          # 「应该没有问题」之类安慰空话，无诊断信息，弃用
             if GREETING.match(s) and not hit:
                 continue
             cand.append((_rel(query, s) + (0.30 if hit else 0.0)
@@ -328,6 +335,8 @@ def answer_retrieve(query, pipe, k=3):
                 continue          # 问「异味」不收异响句；问「不制冷」不收翻板/仪表台句
             if NOISE.search(ev) and not (CHECK.search(ev) or FIX.search(ev)):
                 continue          # 寒暄 / 纯图片 / 约时间发图，不是诊断内容
+            if NO_ISSUE.search(ev) and not (CHECK.search(ev) or FIX.search(ev)):
+                continue          # 「应该没有问题」安慰空话，不是诊断证据
             # 气味类已由 SMELL_EV 保证主题一致（「霉味」与「异味」字面不同，不比词面）
             if not smell and _rel(query, ev) < 0.10:
                 continue          # 与问题几乎无词面重叠：BM25 高分也可能是跑题记录
@@ -534,6 +543,20 @@ def health():
         "note": ("实时检索 + 本地 4bit 模型生成" if GEN.status == "ready"
                  else "实时检索（无本地模型，结论式抽取）"),
     })
+
+
+@app.route("/api/codes")
+def codes():
+    """返回知识库覆盖的全部故障码清单，供前端速查选择栏使用。"""
+    if not STATE["ready"] and not STATE["error"]:
+        wait_ready(12)
+    codes = STATE.get("codes")
+    if codes is None:
+        pipe = get_pipe()
+        cards = [d for d in pipe.r.docs if d.get("kind") == "code_card"]
+        codes = sorted(set(d.get("code") for d in cards if d.get("code")))
+        STATE["codes"] = codes
+    return jsonify({"codes": codes, "count": len(codes)})
 
 
 @app.route("/api/ask", methods=["POST"])
