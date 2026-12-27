@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>汽车售后维修故障诊断问答系统 · 互动演示</title>
+<meta name="description" content="RAG 故障诊断系统的端到端可交互验证：选问题、选配置，逐步复现每一次检索决策。">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+
+<!-- ==================== 导航 ==================== -->
+<header class="nav">
+  <div class="nav-inner">
+    <div class="brand">
+      <div class="brand-mark">诊</div>
+      <div class="brand-txt">
+        <b>汽车售后维修故障诊断系统</b>
+        <span>INTERACTIVE DEMO</span>
+      </div>
+    </div>
+    <div class="nav-meta">
+      <span class="pill live" id="livePill"><span class="dot"></span>真实数据</span>
+    </div>
+  </div>
+</header>
+
+<!-- ==================== Hero ==================== -->
+<div class="hero">
+  <div class="hero-inner">
+    <div class="hero-tag">汽车售后 · 故障诊断 · 智能问答</div>
+    <h1>故障诊断<br>智能问答演示</h1>
+    <p class="hero-sub">
+      输入你的故障问题，系统直接给出诊断答案。
+      答案由本地微调模型基于真实维修知识库生成。
+    </p>
+    <div class="hero-actions">
+      <a href="#demo" class="btn btn-primary">开始提问 →</a>
+    </div>
+  </div>
+</div>
+
+<div class="wrap">
+
+  <!-- ==================== 互动演示 ==================== -->
+  <section id="demo">
+    <div class="section-head">
+      <span class="section-idx">01</span>
+      <h2>互动演示</h2>
+    </div>
+
+    <div class="demo">
+      <aside class="demo-side">
+        <!-- 输入问题：始终可用 -->
+        <div id="customBox" style="margin-bottom:16px">
+          <div class="demo-label">输入问题</div>
+          <div style="display:flex;gap:6px">
+            <input id="customQ" type="text" maxlength="200"
+                   placeholder="例如：P0300 是什么意思？"
+                   style="flex:1;min-width:0;padding:9px 11px;border:1px solid var(--line);
+                          border-radius:9px;font-family:inherit;font-size:12.5px;outline:none">
+            <button id="customGo" class="btn btn-primary"
+                    style="padding:9px 14px;font-size:12.5px">提问</button>
+          </div>
+          <div id="customHint" style="font-size:11px;color:var(--muted);margin-top:6px;line-height:1.6">
+            输入故障码或症状，即可获得诊断建议。
+          </div>
+        </div>
+
+        <div class="demo-label">或选择示例问题</div>
+        <div class="q-list" id="qList"></div>
+      </aside>
+      <div class="demo-main">
+        <div class="card" id="traceCard"></div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<footer>
+  <div class="wrap">
+    <div><b>汽车售后维修故障诊断问答系统</b> · 互动演示</div>
+    <div>数据生成时间 <span id="genTime">—</span></div>
+    <div style="margin-left:auto">所有指标来自项目内真实评测产物，未做任何美化</div>
+  </div>
+</footer>
+
+<script src="assets/data.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>
