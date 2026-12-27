@@ -80,7 +80,6 @@ def wait_ready(timeout=90.0):
 # ---------------------------------------------------------------- 结论式抽取
 CODE_HEAD = re.compile(r"【故障码\s*([PUBC]\d{4})】(.+?)（(.+?)系统，严重程度：(.+?)）")
 FIELD_KEYS = ["常见成因", "排查要点", "维修建议", "注意"]
-CASE_HEAD = re.compile(r"^【维修案例】")
 SENT_SPLIT = re.compile(r"[。；;！!\n？?]+")
 # 口语连词开头：抽出来当结论时读起来像半句话，去掉
 CONNECT = re.compile(r"^(另外|还有|而且|其实|所以|但是|不过|然后|再有|此外|同时|当然|反正)"
@@ -92,28 +91,7 @@ TECH_Q = re.compile(r"(什么故障|什么车型|什么车|哪年|多少公里|�
 # 任何以疑问词开头的句子都是追问，不是判断（「为什么更换喷油嘴」「那为什么更换摆臂」）
 ASK_HEAD = re.compile(r"^(为什么|为啥|为啥子|咋|怎么|怎样|哪|什么|是不是|有没有|"
                       r"多少|几|能不能|可不可以|那为什么|那怎么|那为|请问|谁是)")
-# 症状类别门控：气味类问题绝不能拿「异响 / 饰板卡子」这类记录来凑答案。
-# 命中气味词的问题，只收同样谈气味 / 滤芯 / 清洗管道 / 内循环的技师判断句。
-SMELL_Q = re.compile(r"(异味|臭味|霉味|汽油味|机油味|焦味|烟味|难闻|刺鼻|味道|气味)")
-# 油味/焦味是燃油、机油或烧蚀问题，不能混进「空调滤芯 / 清洗管道」的答案里
-FUEL_Q = re.compile(r"(汽油味|机油味|油味|焦味|糊味|烧焦|尾气味)")
-SMELL_EV = re.compile(r"(异味|臭味|霉味|汽油味|机油味|焦味|味道|气味|滤芯|空调格|"
-                      r"蒸发箱|管道|清洗|内循环|地毯|气门油封)")
-# 气味类口语词在语料里常写作「异味」，检索时补同义词，否则「霉味」一条都命中不了
-SMELL_EXPAND = "异味 臭味 空调滤芯 清洗管道 内循环"
-# 制冷类：挡住「翻板卡主 / 抬仪表台」这类同属空调但并非不制冷的记录
-COOL_Q = re.compile(r"(不制冷|不凉|制冷差|制冷效果|没冷气|空调不凉|不冷)")
-COOL_EV = re.compile(r"(制冷|冷气|不凉|雪种|氟利昂|压力|泄漏|压缩机|冷凝器|"
-                     r"空调滤|管路|空调格|制冷剂|蒸发箱)")
-# 问题意图：问「怎么办」要动作，问「为什么」要成因
-HOW_Q = re.compile(r"(怎么办|咋办|怎么解决|怎么处理|如何处理|如何|怎么弄|怎么修|需要做|该做)")
-WHY_Q = re.compile(r"(为什么|咋会|怎么会|什么原因|原因|导致|引起|怎么回事)")
 SPEAKER = re.compile(r"^(车主|技师)[：:]\s*")
-ADVICE = re.compile(r"(检查|建议|更换|清洗|测量|可能是|一般是|需要|先查|先看|应该是|试一下|"
-                    r"估计|考虑|引起|导致|原因|办法|影响|不要|应当|最好|建议|排查|处理|导致)")
-# 只有带实质判断/处置的句子才能进入结论，避免把寒暄、追问当成诊断结论
-STRONG = re.compile(r"(原因是|一般是|可能是|估计|需要|建议|检查|更换|清洗|调整|造成|引起|"
-                    r"导致|应该是|先查|先看|排查|处理|不要|最好|应当|取决于)")
 
 # ---- 问答界面专用：答案导向召回与结构化组织 ------------------------------
 # A8 的 MMR 多样性重排是为「检索层指标」优化的（双码命中、防干扰），会把
@@ -130,18 +108,6 @@ FIX = re.compile(r"(更换|换掉|换件|清洗|调整|补充|加注|清理|维�
 CAUSE = re.compile(r"(可能是|一般是|估计|原因是|导致|引起|造成|如果|不排除|取决于|影响|"
                    r"有可能是|基本就是|应该是|多数是|由于|因为)")
 DOC_PREFIX = re.compile(r"^参考资料\s*\d+")
-# 问题里真正指向故障对象的关键词（去掉「怎么办/什么原因」这类问句成分）。
-# 回答必须至少命中其中一个，否则就是答非所问，宁可诚实降级。
-MUST_STOP = {"怎么办", "咋办", "怎么", "怎样", "什么", "为什么", "原因", "什么原因",
-             "如何", "处理", "解决", "一下", "可以", "需要", "应该", "是不是", "有没有",
-             "问题", "情况", "现象", "这个", "那个", "车子", "汽车", "我的", "请问",
-             # 泛位置词只说明「在哪儿」，不是故障对象（「车内的饰板卡子」≠「异味」）
-             "车内", "车里", "车外", "里面", "外面", "上面", "下面", "边上", "附近",
-             # 工况/时间词只说明「什么时候出现」，不是故障对象本身
-             "冷车", "热车", "启动", "怠速", "高速", "低速", "行驶", "早上", "冬天",
-             "夏天", "时候", "现在", "突然", "一直", "感觉", "出现"}
-VAGUE = re.compile(r"(就知道了|那就得|只能拆|有可能得|说不准|不好说|不太清楚|"
-                   r"你明天|试试看吧|看着办)")
 NOISE = re.compile(r"(发图片|\[图片\]|先忙|忙一会儿|第一时间回复|稍等|一会儿发|"
                    r"拍张|加个微信|留个电话|好评|稍后|发个图)")
 # 安慰性空话：看似有「应该/问题」等词，实则没有任何诊断信息，绝不能当证据。
@@ -208,16 +174,6 @@ def _rel(query, s):
         return 0.0
 
 
-def _must_terms(query):
-    """问题里的实体词（空调/制冷/汽油/胎压…），用于判断回答是否答在点上。"""
-    try:
-        from retriever import tokenize
-        toks = [t for t in tokenize(query) if len(t) >= 2]
-    except Exception:
-        toks = [query]
-    return [t for t in toks if t not in MUST_STOP]
-
-
 def _clean(s):
     return SPEAKER.sub("", re.sub(r"\s+", " ", s)).strip(" 。，,")
 
@@ -269,10 +225,7 @@ def answer_retrieve(query, pipe, k=3):
     from retriever import tokenize
     from modules import extract_codes
     codes = set(extract_codes(query))
-    smell = bool(SMELL_Q.search(query)) and not FUEL_Q.search(query)
-    # 气味类口语词（霉味/难闻）在语料里几乎都写成「异味」，补同义词再检索
-    rq = query + " " + SMELL_EXPAND if smell else query
-    hits = pipe.r.search(rq, top_k=30)
+    hits = pipe.r.search(query, top_k=30)
     # 带口语词（「P0300 是什么意思」）时，码卡会被「是什么意思」这类问诊对话
     # 淹没在 top-30 之外。用纯码单独检索一次，强制召回对应知识卡。
     cards = []
@@ -283,6 +236,18 @@ def answer_retrieve(query, pipe, k=3):
     if not cards:
         cards = [h for h in hits if h.doc.get("kind") == "code_card"
                  and (not codes or h.doc.get("code") in codes)][:2]
+
+    # 故障码知识卡本身已是完整结构化答案（系统归属 / 成因 / 排查 / 建议 / 注意），
+    # 面向专业技师定位下，无需再召回口语化维修案例作佐证——那类案例常码写错、
+    # 表述含糊，反而引入噪音。命中码卡时直接返回码卡。
+    if cards:
+        docs, ids = [], []
+        for h in cards:
+            ev = DOC_PREFIX.sub("", h.doc["text"]).strip()
+            docs.append("参考资料%d%s" % (len(docs) + 1, ev))
+            ids.append(h.doc["id"])
+        return docs, ids
+
     qt = set(tokenize(query))
     scored = []
     for h in hits:
@@ -299,9 +264,6 @@ def answer_retrieve(query, pipe, k=3):
             s *= 0.55
         scored.append((s, h))
     scored.sort(key=lambda x: -x[0])
-    # 故障码知识卡已是完整结构化答案，只需 1 条问诊佐证，避免长 prompt 拖慢生成
-    if cards:
-        k = 1
     picked, qids = [], set()
     for _, h in scored:
         qid = h.doc.get("qid") or h.doc["id"]
@@ -311,75 +273,58 @@ def answer_retrieve(query, pipe, k=3):
         qids.add(qid)
         if len(picked) >= k:
             break
-    # 候选池：卡片 + 已选 + 剩余高分候选；逐条校验「有实质判断」再收录
+    # 候选池：已选 + 剩余高分候选；逐条校验「有实质判断」再收录
     pool, seen = [], set()
-    for h in list(cards) + picked + [x for _, x in scored]:
+    for h in picked + [x for _, x in scored]:
         d = h.doc
         key = d.get("qid") or d["id"]       # 同一条问诊只收一次，避免重复证据
         if key not in seen:
             seen.add(key)
             pool.append(h)
     docs, ids = [], []
-    limit = 2 if cards else k
     for h in pool:
         d = h.doc
-        if d.get("kind") == "code_card":
-            ev = DOC_PREFIX.sub("", d["text"]).strip()
-        else:
-            ev = tech_evidence(d, query)
-            if not ev:
-                continue
-            topic_ev = (SMELL_EV if smell
-                        else COOL_EV if COOL_Q.search(query) else None)
-            if topic_ev and not topic_ev.search(ev):
-                continue          # 问「异味」不收异响句；问「不制冷」不收翻板/仪表台句
-            if NOISE.search(ev) and not (CHECK.search(ev) or FIX.search(ev)):
-                continue          # 寒暄 / 纯图片 / 约时间发图，不是诊断内容
-            if NO_ISSUE.search(ev) and not (CHECK.search(ev) or FIX.search(ev)):
-                continue          # 「应该没有问题」安慰空话，不是诊断证据
-            # 气味类已由 SMELL_EV 保证主题一致（「霉味」与「异味」字面不同，不比词面）
-            if not smell and _rel(query, ev) < 0.10:
-                continue          # 与问题几乎无词面重叠：BM25 高分也可能是跑题记录
-            if not (CHECK.search(ev) or FIX.search(ev) or CAUSE.search(ev)
-                    or (ANSWER_HINT.search(ev) and not NOISE.search(ev))):
-                continue          # 无判断的记录不进证据
-        if len(docs) >= limit:
+        ev = tech_evidence(d, query)
+        if not ev:
+            continue
+        if NOISE.search(ev) and not (CHECK.search(ev) or FIX.search(ev)):
+            continue          # 寒暄 / 纯图片 / 约时间发图，不是诊断内容
+        if NO_ISSUE.search(ev) and not (CHECK.search(ev) or FIX.search(ev)):
+            continue          # 「应该没有问题」安慰空话，不是诊断证据
+        if _rel(query, ev) < 0.10:
+            continue          # 与问题几乎无词面重叠：BM25 高分也可能是跑题记录
+        if not (CHECK.search(ev) or FIX.search(ev) or CAUSE.search(ev)
+                or (ANSWER_HINT.search(ev) and not NOISE.search(ev))):
+            continue          # 无判断的记录不进证据
+        if len(docs) >= k:
             break
-        if d.get("kind") == "code_card":
-            docs.append("参考资料%d%s" % (len(docs) + 1, ev))
-        else:
-            docs.append("参考资料%d【维修案例】%s" % (len(docs) + 1, ev))
+        docs.append("参考资料%d【维修案例】%s" % (len(docs) + 1, ev))
         ids.append(d["id"])
     return docs, ids
 
 
 def compose_answer(query, docs, abstain, hit_ids=None):
-    """把检索到的技师诊断句组织成「结论 / 排查 / 处理 / 依据」的直接回答。
+    """把检索到的故障码知识卡组织成「结论 / 成因 / 排查 / 建议 / 依据」的直接回答。
 
-    所有内容均来自命中的真实资料，不引入资料外知识；原始记录由前端折叠区展示，
-    答案正文不再堆砌整段对话，也不再用万能套话冒充结论。
+    本系统面向专业技师，仅支持故障码诊断；所有内容均来自命中的真实知识卡，
+    不引入资料外知识；原始记录由前端折叠区展示。
     """
     if abstain:
         return abstain.get("answer") or "资料不足，无法作答。建议实车检测。"
     n = len(docs)
     if n == 0:
         return ("**结论**：知识库中没有与该问题足够相关的记录，无法给出判断。\n"
-                "**建议**：补充车型、年款、故障码与具体现象，或进行实车检测。\n"
+                "**建议**：请面向技师输入标准故障码（如 P0300、P0455）。\n"
                 "**依据**：无")
 
     hit_ids = hit_ids or []
-    cards, cases = [], []
+    cards = []
     for i, d in enumerate(docs, 1):
         t = _strip_prefix(d)
         m = CODE_HEAD.search(t)
         if m:
             cards.append((i, m.group(1), m.group(2).strip(), m.group(3).strip(),
                           m.group(4).strip(), _fields(t)))
-        else:
-            body = CASE_HEAD.sub("", t).strip()
-            hid = hit_ids[i - 1] if i - 1 < len(hit_ids) else ""
-            qid = hid.split("::")[1] if hid.startswith("dlg::") and "::" in hid else ""
-            cases.append((i, body, qid))
 
     junk = re.compile(r"(自检通过|无故障|正常|未定义)")
     cards = [c for c in cards if not junk.search(c[2])] or cards
@@ -409,104 +354,11 @@ def compose_answer(query, docs, abstain, hit_ids=None):
         lines.append("**依据**：" + "、".join(f"参考资料{i}" for i in used) + "。")
         return "\n".join(lines)
 
-    # ---- 症状题：把技师判断句按「原因 / 排查 / 处理」分组成真正的回答 ----
-    facts = []
-    smell = bool(SMELL_Q.search(query)) and not FUEL_Q.search(query)
-    topic_ev = (SMELL_EV if smell
-                else COOL_EV if COOL_Q.search(query) else None)
-    for i2, body, qid in cases:
-        for s in _sentences(body):
-            s = re.sub(r"^(您好|你好|车主)[，,。\s]*", "", s.strip(" 。"))
-            s = CONNECT.sub("", s).strip(" ，,、")
-            if topic_ev and not topic_ev.search(s):
-                continue          # 气味题不拿声音句、制冷题不拿翻板句凑答案
-            if len(s) < 7 or (len(s) < 16 and s.endswith("的")):
-                continue          # 残句「不影响夏天制冷的」；长句以「的」收尾不能一刀切
-            if (QUESTION_TAIL.search(s) or ASK_HEAD.search(s) or TECH_Q.search(s)
-                    or re.match(r"^(请问|您|你)", s)):
-                continue          # 技师的追问/寒暄，不是可执行的判断
-            if VAGUE.search(s):
-                continue          # 「你明天打开试试就知道了」这类含糊话不进答案
-            if GREETING.match(s) and not ANSWER_HINT.search(s):
-                continue
-            rel = _rel(query, s)
-            if not (CHECK.search(s) or FIX.search(s) or CAUSE.search(s)) and rel < 0.22:
-                continue
-            sc = rel + (0.12 if CHECK.search(s) else 0.0)
-            facts.append((sc, i2, s))
-    seen, ranked = set(), []
-    for sc, i2, s in sorted(facts, key=lambda x: -x[0]):
-        if s in seen:
-            continue
-        seen.add(s)
-        ranked.append((sc, i2, s))
-
-    checks, fixes, causes = [], [], []
-    for sc, i2, s in ranked:
-        if CHECK.search(s) and len(checks) < 4:
-            checks.append((i2, s))
-        elif FIX.search(s) and len(fixes) < 2:
-            fixes.append((i2, s))
-        elif CAUSE.search(s) and len(causes) < 2:
-            causes.append((sc, i2, s))
-
-    if ranked:
-        # 同一句不重复出现在多个段落；结论优先用未被排查/处理占用的判断句
-        used_s = {s for _, s in checks} | {s for _, s in fixes}
-        pool_c = [x for x in (causes or ranked) if x[2] not in used_s]
-        # 问「怎么办/怎么排查」时，最有用的是第一步该做什么，而不是一句成因；
-        # 问「为什么/什么原因」时才优先成因句。
-        how = bool(HOW_Q.search(query)) and not bool(WHY_Q.search(query))
-        if how:
-            lead = [x for x in ranked if CHECK.search(x[2])]
-            if lead:
-                pool_c = lead[:1] + [x for x in pool_c if x[2] != lead[0][2]][:1]
-        if not pool_c:
-            # 资料里只有检查句时，把它用作结论，并从排查项里去掉，避免重复
-            pool_c = ranked[:1]
-        picked_s = {x[2] for x in pool_c[:2]}
-        checks = [c for c in checks if c[1] not in picked_s]
-        fixes = [c for c in fixes if c[1] not in picked_s]
-        # 只取一句作结论：跨记录拼接两句会读成「；不影响夏天制冷的」这种断句
-        concl = [s for _, _, s in pool_c[:1]]
-        SOFT = re.compile(r"^(说的也对|是的|对|嗯|好吧|是这样|没错|好的|嗯嗯|这个情况)")
-        # 结论与问题几乎无关、或只是口语附和时，不硬凑成诊断结论
-        must = _must_terms(query)
-        # 问的是「汽油味」，答的却是「冷车要热车」：词面有重叠但没答在点上，
-        # 这类必须诚实降级，不能把相近记录的结论冒充答案。
-        # 气味类已做同义改写（霉味→异味），词面不必再强求一致
-        off_topic = (bool(must) and not smell
-                     and not any(t in concl[0] for t in must))
-        weak = ((not smell and _rel(query, concl[0]) < 0.10)
-                or bool(SOFT.search(concl[0])) or off_topic
-                or bool(re.search(r"(吗\s*[？?。]?$|呢\s*[？?。]?$|[？?]$)", concl[0])))
-        if weak:
-            lines.append("**结论**：知识库中与该现象直接对应的记录未给出明确判断，"
-                         "以下是资料里提到的检查方向。")
-            dup = {s for _, s in checks}
-            hints = [s for _, _, s in ranked
-                     if s not in concl and s not in dup and _rel(query, s) >= 0.18][:2]
-            if hints:
-                lines.append("**资料提示**：" + "；".join(hints) + "。")
-        else:
-            lines.append("**结论**：" + "；".join(concl) + "。")
-        if checks:
-            items = ["%d) %s（参考资料%d）" % (k, s, i)
-                     for k, (i, s) in enumerate(checks[:4], 1)]
-            lines.append("**排查顺序**：" + " ".join(items))
-        fl = [s for _, s in fixes if s not in concl]
-        if fl:
-            lines.append("**处理建议**：" + "；".join(fl) + "。")
-        lines.append("**建议**：" + ("按上述排查顺序逐项确认；" if checks else "")
-                     + "若按上述检查后现象仍在，建议结合车型年款做实车检测确认。")
-        used = sorted({i for _, i, _ in pool_c[:2]}
-                      | {i for i, _ in checks} | {i for i, _ in fixes})
-        lines.append("**依据**：" + "、".join(f"参考资料{i}" for i in used) + "。")
-    else:
-        lines.append("**结论**：知识库中与该现象相关的记录没有给出明确判断，"
-                     "原始记录见下方「查看引用的资料」。")
-        lines.append("**建议**：补充车型、年款、故障码与出现条件，或进行实车检测后再判断。")
-        lines.append("**依据**：" + "、".join(f"参考资料{i}" for i in range(1, n + 1)) + "。")
+    # ---- 非故障码输入：本系统面向专业技师，仅支持故障码诊断 ----
+    lines.append("**结论**：未识别到有效的故障码。")
+    lines.append("**建议**：请面向技师输入标准故障码（如 P0300、P0455），"
+                 "系统将返回该码对应的系统归属、常见成因、排查顺序与维修建议。")
+    lines.append("**依据**：无")
     return "\n".join(lines)
 
 
@@ -602,8 +454,7 @@ def ask():
             if missing:
                 answer = ("**结论**：故障码 " + "、".join(missing) +
                           " 暂不在当前知识库（121 个故障码）中，无法给出诊断。\n"
-                          "**建议**：请核对故障码是否正确，或补充车型、年款与具体症状，"
-                          "系统将基于症状为您排查。\n"
+                          "**建议**：请核对故障码是否正确，或换用知识库内收录的标准故障码（如 P0300、P0455）。\n"
                           "**依据**：无（知识库未收录该码）")
                 return jsonify({
                     "config": cfg,
