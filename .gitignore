@@ -1,0 +1,34 @@
+# ===== Python =====
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# ===== 虚拟环境 =====
+.venv/
+venv/
+env/
+ENV/
+
+# ===== 数据与模型（体积大，不入库，由 build_index.py 重建）=====
+rag/corpus_docs.jsonl
+rag/index.pkl
+rag/dense_index.npz
+*.pkl
+*.npz
+
+# ===== 缓存与备份 =====
+assets/data.js.bak
+*.bak
+*.log
+
+# ===== 编辑器 / IDE =====
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# ===== 系统 =====
+Thumbs.db
